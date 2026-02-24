@@ -14,9 +14,11 @@ interface NotificationDropdownProps {
   notifications: Notification[];
   unreadCount: number;
   onNotificationRead: (notificationId: string) => void;
+  loading?: boolean;
+  error?: string | null;
 }
 
-export function NotificationDropdown({ notifications, unreadCount, onNotificationRead }: NotificationDropdownProps) {
+export function NotificationDropdown({ notifications, unreadCount, onNotificationRead, loading, error }: NotificationDropdownProps) {
   const [open, setOpen] = useState(false);
   const { toast } = useToast();
 
@@ -84,7 +86,17 @@ export function NotificationDropdown({ notifications, unreadCount, onNotificatio
             </div>
           </CardHeader>
           <CardContent className="p-0">
-            {notifications.length === 0 ? (
+            {error ? (
+              <div className="text-center py-8 px-4">
+                <AlertCircle className="w-12 h-12 text-red-300 mx-auto mb-3" />
+                <p className="text-red-600 text-sm">{error}</p>
+              </div>
+            ) : loading ? (
+              <div className="text-center py-8 px-4">
+                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500 mx-auto mb-3"></div>
+                <p className="text-slate-500 text-sm">Loading notifications...</p>
+              </div>
+            ) : notifications.length === 0 ? (
               <div className="text-center py-8 px-4">
                 <Bell className="w-12 h-12 text-slate-300 mx-auto mb-3" />
                 <p className="text-slate-500 text-sm">No notifications yet</p>

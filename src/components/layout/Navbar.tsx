@@ -26,17 +26,30 @@ export default function Navbar() {
   const router = useRouter();
   
   // Get notifications for current user
-  const { notifications, unreadCount, loading } = useNotifications(currentUser?.uid || '');
+  const { notifications, unreadCount, loading, error } = useNotifications(currentUser?.uid || '');
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setCurrentUser(user);
       if (user) {
-        const userDoc = await getDoc(doc(db, 'users', user.uid));
-        if (userDoc.exists()) {
-          setRole(userDoc.data().role);
+        try {
+          const userDoc = await getDoc(doc(db, 'users', user.uid));
+          if (userDoc.exists()) {
+            const userData = userDoc.data();
+            setRole(userData.role);
+            // Use Google photoURL first, then fallback to stored avatar, then initials
+            setAvatarUrl(user.photoURL || userData.avatar || null);
+          } else {
+            // User document doesn't exist, use Google photoURL
+            setRole('user');
+            setAvatarUrl(user.photoURL || null);
+          }
+        } catch (error) {
+          console.error('Error fetching user data:', error);
+          // Fallback to Google photoURL on error
+          setRole('user');
+          setAvatarUrl(user.photoURL || null);
         }
-        setAvatarUrl(user.photoURL || userDoc.data().avatar || null);
       } else {
         setRole(null);
         setAvatarUrl(null);
@@ -87,6 +100,8 @@ export default function Navbar() {
               <NotificationDropdown 
                 notifications={notifications} 
                 unreadCount={unreadCount}
+                loading={loading}
+                error={error}
                 onNotificationRead={(notificationId) => {
                   // Handle notification read status update
                   console.log('Notification marked as read:', notificationId);

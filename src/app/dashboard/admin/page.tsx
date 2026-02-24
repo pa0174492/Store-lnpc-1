@@ -16,10 +16,11 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import Image from 'next/image';
 import { auth, db } from '@/lib/firebase/config';
-import { collection, query, where, getDocs, doc, updateDoc, onSnapshot, orderBy, limit, QuerySnapshot, DocumentData, serverTimestamp, addDoc } from 'firebase/firestore';
+import { collection, query, where, getDocs, doc, getDoc, updateDoc, onSnapshot, orderBy, limit, QuerySnapshot, DocumentData, serverTimestamp, addDoc } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
 import { createNotification, NotificationTemplates } from '@/lib/notifications';
 import { useToast } from '@/hooks/use-toast';
+import { ErrorBoundary } from '@/components/error-boundary';
 import {
   Dialog,
   DialogContent,
@@ -57,18 +58,32 @@ export default function AdminDashboard() {
 
   useEffect(() => {
     const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
-      if (!user) {
-        router.push('/login');
-        return;
-      }
+      try {
+        if (!user) {
+          router.push('/login');
+          return;
+        }
 
       // Check for Admin role
-      const userDoc = await getDocs(query(collection(db, 'users'), where('__name__', '==', user.uid)));
-      if (userDoc.empty || userDoc.docs[0].data().role !== 'admin') {
+      try {
+        const userDocRef = doc(db, 'users', user.uid);
+        const userDoc = await getDoc(userDocRef);
+        
+        if (!userDoc.exists() || userDoc.data()?.role !== 'admin') {
+          toast({
+            variant: "destructive",
+            title: "Access Denied",
+            description: "This portal is restricted to administrators only.",
+          });
+          router.push('/dashboard');
+          return;
+        }
+      } catch (error) {
+        console.error('Error checking admin role:', error);
         toast({
           variant: "destructive",
-          title: "Access Denied",
-          description: "This portal is restricted to administrators only.",
+          title: "Access Error",
+          description: "Unable to verify admin access. Please try again.",
         });
         router.push('/dashboard');
         return;
@@ -117,6 +132,15 @@ export default function AdminDashboard() {
         unsubTrans();
         unsubWithdrawals();
       };
+      } catch (error) {
+        console.error('Error initializing admin dashboard:', error);
+        toast({
+          variant: "destructive",
+          title: "Dashboard Error",
+          description: "Failed to load admin dashboard. Please try refreshing the page.",
+        });
+        setLoading(false);
+      }
     });
 
     return () => unsubscribeAuth();
@@ -347,6 +371,56 @@ export default function AdminDashboard() {
     }
   };
 
+  const handleExportReport = () => {
+    try {
+      const reportData = {
+        timestamp: new Date().toISOString(),
+        stats: {
+          totalUsers: allUsers.length,
+          totalProjects: allProjects.length,
+          pendingProjects: pendingProjects.length,
+          totalRevenue: stats.totalRevenue,
+          totalCommission: stats.commission,
+          pendingPayouts: stats.totalPendingPayouts
+        },
+        users: allUsers.map(u => ({
+          id: u.id,
+          email: u.email,
+          role: u.role,
+          createdAt: u.createdAt
+        })),
+        projects: allProjects.map(p => ({
+          id: p.id,
+          title: p.title,
+          status: p.status,
+          price: p.price,
+          sellerId: p.sellerId
+        }))
+      };
+
+      const dataStr = JSON.stringify(reportData, null, 2);
+      const dataBlob = new Blob([dataStr], { type: 'application/json' });
+      const url = URL.createObjectURL(dataBlob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `lnpc-admin-report-${new Date().toISOString().split('T')[0]}.json`;
+      link.click();
+      URL.revokeObjectURL(url);
+      
+      toast({ title: "Report Exported", description: "Admin report downloaded successfully." });
+    } catch (error) {
+      console.error('Export error:', error);
+      toast({ variant: "destructive", title: "Export Failed", description: "Failed to generate report." });
+    }
+  };
+
+  const handleViewAnalytics = () => {
+    toast({ 
+      title: "Analytics Dashboard", 
+      description: "Detailed analytics view coming soon. For now, use the export feature for data analysis." 
+    });
+  };
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50">
@@ -356,10 +430,11 @@ export default function AdminDashboard() {
   }
 
   return (
-    <div className="bg-slate-50 min-h-screen pb-20">
-      <Navbar />
+    <ErrorBoundary>
+      <div className="bg-slate-50 min-h-screen pb-20">
+        <Navbar />
 
-      <main className="container mx-auto px-4 pt-24">
+        <main className="container mx-auto px-4 pt-24">
         {/* Admin Header */}
         <div className="flex flex-col md:flex-row md:items-center justify-between mb-10 gap-6">
           <div>
@@ -413,7 +488,14 @@ export default function AdminDashboard() {
             <Card className="border-none shadow-sm rounded-3xl bg-white p-8">
               <div className="flex items-center justify-between mb-8">
                 <h3 className="text-xl font-bold">Platform Health</h3>
-                <Button variant="ghost" className="text-primary font-bold">Full Audit <ArrowUpRight className="ml-2 w-4 h-4" /></Button>
+                <Button 
+                  variant="ghost" 
+                  className="text-primary font-bold"
+                  onClick={() => handleExportReport()}
+                  disabled={loading}
+                >
+                  Export Report <ArrowUpRight className="ml-2 w-4 h-4" />
+                </Button>
               </div>
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-10">
                 <div className="space-y-6">
@@ -429,14 +511,32 @@ export default function AdminDashboard() {
                     </div>
                   </div>
                 </div>
-                <div className="bg-slate-900 rounded-3xl p-8 text-white relative overflow-hidden">
-                  <div className="relative z-10">
-                    <Badge className="bg-primary/20 text-primary border-none mb-4">Payout Node</Badge>
-                    <h4 className="text-xl font-bold mb-2">Commission Engine</h4>
-                    <p className="text-slate-400 text-sm mb-6">Platform automatically deducts 10% from every sale. Earnings are credited to seller wallets in real-time.</p>
-                    <Button className="rounded-full bg-white text-slate-900 hover:bg-slate-100 font-bold px-8">View Payout History</Button>
+                <div className="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-3xl p-8 border border-blue-100">
+                  <div className="mb-6">
+                    <Badge className="bg-blue-100 text-blue-700 border-none mb-4">System Monitor</Badge>
+                    <h4 className="text-xl font-bold mb-2 text-slate-900">Platform Analytics</h4>
+                    <p className="text-slate-600 text-sm mb-4">Real-time system health and performance metrics.</p>
                   </div>
-                  <div className="absolute -bottom-10 -right-10 w-40 h-40 bg-primary/10 rounded-full blur-3xl"></div>
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between p-3 bg-white rounded-xl border">
+                      <span className="text-sm font-medium text-slate-700">Active Sessions</span>
+                      <Badge className="bg-green-100 text-green-700">{allUsers.filter(u => u.lastLogin?.seconds > Date.now()/1000 - 3600).length} Online</Badge>
+                    </div>
+                    <div className="flex items-center justify-between p-3 bg-white rounded-xl border">
+                      <span className="text-sm font-medium text-slate-700">Queue Processing</span>
+                      <Badge className="bg-orange-100 text-orange-700">{pendingProjects.length} Pending</Badge>
+                    </div>
+                    <div className="flex items-center justify-between p-3 bg-white rounded-xl border">
+                      <span className="text-sm font-medium text-slate-700">Revenue Today</span>
+                      <Badge className="bg-blue-100 text-blue-700">₹{transactions.filter(t => new Date(t.createdAt?.seconds * 1000).toDateString() === new Date().toDateString()).reduce((sum, t) => sum + (t.amount || 0), 0).toLocaleString()}</Badge>
+                    </div>
+                  </div>
+                  <Button 
+                     className="w-full mt-6 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold"
+                     onClick={() => handleViewAnalytics()}
+                   >
+                     View Detailed Analytics
+                   </Button>
                 </div>
               </div>
             </Card>
@@ -929,5 +1029,6 @@ export default function AdminDashboard() {
         </DialogContent>
       </Dialog>
     </div>
+    </ErrorBoundary>
   );
 }

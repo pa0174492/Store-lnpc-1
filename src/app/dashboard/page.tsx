@@ -62,11 +62,12 @@ export default function UserDashboard() {
 
   useEffect(() => {
     const unsubscribeAuth = onAuthStateChanged(auth, async (u) => {
-      if (u) {
-        setUser(u);
+      try {
+        if (u) {
+          setUser(u);
 
-        // 1. Fetch Profile for Wallet Balance
-        const unsubProfile = onSnapshot(doc(db, 'users', u.uid), (docSnap) => {
+          // 1. Fetch Profile for Wallet Balance
+          const unsubProfile = onSnapshot(doc(db, 'users', u.uid), (docSnap) => {
           if (docSnap.exists()) {
             const data = docSnap.data();
             setProfile(data);
@@ -168,7 +169,16 @@ export default function UserDashboard() {
           unsubWithdrawals();
           unsubProjects();
         };
-      } else {
+        } else {
+          setLoading(false);
+        }
+      } catch (error) {
+        console.error('Error initializing dashboard:', error);
+        toast({
+          variant: "destructive",
+          title: "Dashboard Error",
+          description: "Failed to load dashboard. Please try refreshing the page.",
+        });
         setLoading(false);
       }
     });

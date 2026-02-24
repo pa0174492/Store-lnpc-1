@@ -7,6 +7,7 @@ export function useNotifications(userId: string, limit: number = 20) {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!userId) {
@@ -17,20 +18,32 @@ export function useNotifications(userId: string, limit: number = 20) {
     // Subscribe to all notifications
     const notificationsQuery = getUserNotificationsQuery(userId, limit);
     const unsubscribeNotifications = onSnapshot(notificationsQuery, (snapshot) => {
-      const notificationData = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      } as Notification));
-      // Sort by createdAt on the client side
-      notificationData.sort((a, b) => {
-        const dateA = a.createdAt instanceof Date ? a.createdAt.getTime() : 0;
-        const dateB = b.createdAt instanceof Date ? b.createdAt.getTime() : 0;
-        return dateB - dateA; // Most recent first
-      });
-      setNotifications(notificationData);
+      try {
+        const notificationData = snapshot.docs.map(doc => {
+          const data = doc.data();
+          return {
+            id: doc.id,
+            ...data,
+            createdAt: data.createdAt?.toDate ? data.createdAt.toDate() : data.createdAt,
+            updatedAt: data.updatedAt?.toDate ? data.updatedAt.toDate() : data.updatedAt
+          } as Notification;
+        });
+        // Sort by createdAt on the client side
+        notificationData.sort((a, b) => {
+          const dateA = a.createdAt instanceof Date ? a.createdAt.getTime() : 0;
+          const dateB = b.createdAt instanceof Date ? b.createdAt.getTime() : 0;
+          return dateB - dateA; // Most recent first
+        });
+        setNotifications(notificationData);
+        setError(null);
+      } catch (err) {
+        console.error('Error processing notifications:', err);
+        setError('Failed to process notifications');
+      }
       setLoading(false);
     }, (error) => {
       console.error('Error fetching notifications:', error);
+      setError('Failed to fetch notifications');
       setLoading(false);
     });
 
@@ -52,5 +65,5 @@ export function useNotifications(userId: string, limit: number = 20) {
     };
   }, [userId, limit]);
 
-  return { notifications, unreadCount, loading };
+  return { notifications, unreadCount, loading, error };
 }
