@@ -17,6 +17,8 @@ import { doc, getDoc, updateDoc, increment, collection, addDoc, serverTimestamp,
 import { useToast } from '@/hooks/use-toast';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import { createNotification, NotificationTemplates } from '@/lib/notifications';
+import { sendPurchaseConfirmation } from '@/lib/email/service';
+import { ProjectComments } from '@/components/comments/ProjectComments';
 
 declare global {
   interface Window {
@@ -229,6 +231,21 @@ export default function ProjectDetailsPage({ params }: { params: Promise<{ id: s
           transactionId: orderData?.id
         }
       });
+
+      // 6. Send email confirmation to buyer
+      try {
+        await sendPurchaseConfirmation(currentUser!.email!, {
+          projectTitle: project.title,
+          amount: price,
+          orderId: orderData?.id || 'N/A',
+          supportPhone: project.supportPhone || 'Contact seller through dashboard',
+          dashboardUrl: `${window.location.origin}/dashboard`
+        });
+        console.log('✅ Purchase confirmation email sent to buyer');
+      } catch (emailError) {
+        console.error('❌ Failed to send purchase confirmation email:', emailError);
+        // Continue even if email fails - don't block the purchase
+      }
 
       toast({
         title: "Success!",
@@ -479,6 +496,15 @@ export default function ProjectDetailsPage({ params }: { params: Promise<{ id: s
               </div>
             </div>
           </aside>
+        </div>
+
+        {/* Comments Section */}
+        <div className="mt-12">
+          <ProjectComments 
+            projectId={projectId}
+            projectTitle={project.title}
+            sellerId={project.sellerId}
+          />
         </div>
       </main>
     </div>

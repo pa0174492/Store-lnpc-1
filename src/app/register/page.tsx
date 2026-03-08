@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { signInWithRedirect, signInWithPopup, getRedirectResult, onAuthStateChanged, User } from 'firebase/auth';
 import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db, googleProvider } from '@/lib/firebase/config';
+import { sendWelcomeEmail } from '@/lib/email/service';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
 import { useToast } from '@/hooks/use-toast';
@@ -38,6 +39,17 @@ export default function RegisterPage() {
           createdAt: serverTimestamp(),
         });
         console.log("SYNC: Created.");
+        
+        // Send welcome email to new user
+        try {
+          await sendWelcomeEmail(user.email!, {
+            userName: user.displayName || 'New User',
+            marketplaceUrl: `${window.location.origin}/marketplace`
+          });
+          console.log('✅ Welcome email sent to new user');
+        } catch (emailError) {
+          console.error('❌ Failed to send welcome email:', emailError);
+        }
       } else {
         console.log("SYNC: Existing user detected.");
         await setDoc(userDocRef, { lastLogin: serverTimestamp() }, { merge: true });

@@ -5,6 +5,7 @@ import Navbar from '@/components/layout/Navbar';
 import { auth, db } from '@/lib/firebase/config';
 import { doc, getDoc, setDoc, serverTimestamp, collection, addDoc, query, where, getDocs } from 'firebase/firestore';
 import { createNotification, NotificationTemplates } from '@/lib/notifications';
+import { sendProjectSubmissionConfirmation } from '@/lib/email/service';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -41,7 +42,7 @@ export default function SellerUploadPage() {
   const { toast } = useToast();
   const [step, setStep] = useState(1);
   const [isLoading, setIsLoading] = useState(false);
-  const categories = ["Web Development", "Mobile Apps", "Data Science", "AI/ML", "Blockchain", "Cloud Computing"];
+  const categories = ["Web Development", "Mobile Apps", "Data Science", "Machine Learning", "Desktop Applications", "E-commerce", "Educational Projects", "IoT Projects", "Database Systems", "API Development"];
   const [techStacks, setTechStacks] = useState<string[]>([]);
   const [currentTech, setCurrentTech] = useState('');
   const [isScanning, setIsScanning] = useState(false);
@@ -172,6 +173,24 @@ export default function SellerUploadPage() {
       return;
     }
 
+    if (!formData.youtubeUrl) {
+      toast({
+        variant: "destructive",
+        title: "YouTube Video Required",
+        description: "Please provide a YouTube video explaining your project.",
+      });
+      return;
+    }
+
+    if (!formData.driveLink) {
+      toast({
+        variant: "destructive",
+        title: "Drive Link Required",
+        description: "Please provide a Google Drive link to your source code.",
+      });
+      return;
+    }
+
     // If user chose to skip AI check
     if (skipAICheck) {
       setScanResult({
@@ -286,6 +305,19 @@ export default function SellerUploadPage() {
         title: "Project Uploaded!",
         description: "Your project has been submitted and is pending admin approval.",
       });
+
+      // Send email confirmation to seller
+      try {
+        await sendProjectSubmissionConfirmation(auth.currentUser.email!, {
+          projectTitle: formData.title,
+          category: formData.category,
+          price: Number(formData.price),
+          sellerName: auth.currentUser.displayName || 'Seller'
+        });
+        console.log('✅ Project submission confirmation email sent to seller');
+      } catch (emailError) {
+        console.error('❌ Failed to send project submission confirmation email:', emailError);
+      }
 
       window.location.href = '/dashboard/seller/my-projects';
     } catch (error: any) {
@@ -493,7 +525,7 @@ export default function SellerUploadPage() {
 
                   <div className="space-y-2">
                     <Label className="text-sm font-bold flex items-center text-red-600">
-                      <Youtube className="w-4 h-4 mr-2" /> YouTube Explanation Video
+                      <Youtube className="w-4 h-4 mr-2" /> YouTube Explanation Video <span className="text-red-500 ml-1">*</span>
                     </Label>
                     <Input
                       placeholder="https://youtube.com/watch?v=..."
@@ -506,7 +538,7 @@ export default function SellerUploadPage() {
 
                   <div className="space-y-2">
                     <Label className="text-sm font-bold flex items-center text-blue-600">
-                      <LinkIcon className="w-4 h-4 mr-2" /> Codebase Drive Link
+                      <LinkIcon className="w-4 h-4 mr-2" /> Google Drive Link <span className="text-red-500 ml-1">*</span>
                     </Label>
                     <Input
                       placeholder="https://drive.google.com/..."

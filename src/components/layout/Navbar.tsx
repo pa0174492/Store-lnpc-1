@@ -86,6 +86,8 @@ export default function Navbar() {
 
         <div className="flex items-center space-x-2 md:space-x-4">
           <Link href="/marketplace" className="hidden lg:block text-sm font-medium hover:text-primary transition-colors">Marketplace</Link>
+          <Link href="/faq" className="hidden lg:block text-sm font-medium hover:text-primary transition-colors">FAQ</Link>
+          <Link href="/contact" className="hidden lg:block text-sm font-medium hover:text-primary transition-colors">Contact</Link>
 
           {currentUser && (
             <Button size="sm" asChild className="hidden sm:flex rounded-full">

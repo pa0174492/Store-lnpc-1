@@ -11,7 +11,7 @@ import { Textarea } from '@/components/ui/textarea';
 import {
   Users as UsersIcon, Package, IndianRupee, TrendingUp, Clock, AlertCircle, CheckCircle, ArrowUpRight,
   Search, Filter, MoreHorizontal, XCircle, Loader2, RefreshCcw, LayoutDashboard, ShieldCheck, UserCheck,
-  ShoppingBag, DollarSign, Eye, Youtube, Link as LinkIcon, Phone, Terminal, Building, CreditCard, Banknote, FileText
+  ShoppingBag, DollarSign, Eye, Youtube, Link as LinkIcon, Phone, Terminal, Building, CreditCard, Banknote, FileText, MessageCircle, Mail
 } from 'lucide-react';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import Image from 'next/image';
@@ -47,6 +47,7 @@ export default function AdminDashboard() {
     pendingWithdrawals: 0
   });
   const [withdrawals, setWithdrawals] = useState<any[]>([]);
+  const [inquiries, setInquiries] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [selectedProject, setSelectedProject] = useState<any | null>(null);
@@ -123,6 +124,32 @@ export default function AdminDashboard() {
         setWithdrawals(snapshot.docs.map(d => ({ id: d.id, ...d.data() })));
       });
 
+      // 6. User Inquiries Listener (Questions from FAQ)
+      const qQuestions = query(collection(db, 'questions'), orderBy('createdAt', 'desc'));
+      const unsubQuestions = onSnapshot(qQuestions, (snapshot: QuerySnapshot<DocumentData>) => {
+        setInquiries(prev => prev.filter(item => item.type !== 'question')); // Clear old questions
+        const questions = snapshot.docs.map(d => ({ 
+          id: `question_${d.id}`, // Prefix to ensure unique keys
+          originalId: d.id,
+          type: 'question',
+          ...d.data() 
+        }));
+        setInquiries(prev => [...prev.filter(item => item.type !== 'question'), ...questions]);
+      });
+
+      // 7. Contact Form Submissions Listener
+      const qContacts = query(collection(db, 'contacts'), orderBy('createdAt', 'desc'));
+      const unsubContacts = onSnapshot(qContacts, (snapshot: QuerySnapshot<DocumentData>) => {
+        setInquiries(prev => prev.filter(item => item.type !== 'contact')); // Clear old contacts
+        const contacts = snapshot.docs.map(d => ({ 
+          id: `contact_${d.id}`, // Prefix to ensure unique keys
+          originalId: d.id,
+          type: 'contact',
+          ...d.data() 
+        }));
+        setInquiries(prev => [...prev.filter(item => item.type !== 'contact'), ...contacts]);
+      });
+
       fetchGlobalStats();
 
       return () => {
@@ -131,6 +158,8 @@ export default function AdminDashboard() {
         unsubUsers();
         unsubTrans();
         unsubWithdrawals();
+        unsubQuestions();
+        unsubContacts();
       };
       } catch (error) {
         console.error('Error initializing admin dashboard:', error);
@@ -414,6 +443,57 @@ export default function AdminDashboard() {
     }
   };
 
+  const handleRespondToInquiry = async (inquiry: any) => {
+    // Open email client or show response dialog
+    const email = inquiry.email || inquiry.userEmail;
+    const subject = inquiry.subject || 'Re: Your Question';
+    const message = inquiry.question || inquiry.message;
+    
+    const mailtoLink = `mailto:${email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(
+      `Dear ${inquiry.name || inquiry.userName || 'User'},\n\n` +
+      `Thank you for reaching out to LNPC.\n\n` +
+      `Your inquiry: "${message.substring(0, 100)}..."\n\n` +
+      `Please find our response below:\n\n` +
+      `[Your response here]\n\n` +
+      `Best regards,\n` +
+      `LNPC Support Team`
+    )}`;
+    
+    window.open(mailtoLink);
+    
+    // Mark as responded if it was pending
+    if (inquiry.status === 'pending') {
+      try {
+        const collectionName = inquiry.type === 'question' ? 'questions' : 'contacts';
+        await updateDoc(doc(db, collectionName, inquiry.originalId), {
+          status: 'responded',
+          respondedAt: serverTimestamp()
+        });
+        
+        toast({ title: "Inquiry Marked", description: "Inquiry marked as responded." });
+      } catch (error) {
+        console.error('Error updating inquiry status:', error);
+      }
+    }
+  };
+
+  const handleMarkAsResponded = async (inquiryId: string, inquiryType: string) => {
+    try {
+      // Remove the prefix to get the original ID
+      const originalId = inquiryId.replace(/^(question_|contact_)/, '');
+      const collectionName = inquiryType === 'question' ? 'questions' : 'contacts';
+      await updateDoc(doc(db, collectionName, originalId), {
+        status: 'responded',
+        respondedAt: serverTimestamp()
+      });
+      
+      toast({ title: "Inquiry Updated", description: "Inquiry marked as responded." });
+    } catch (error) {
+      console.error('Error marking inquiry as responded:', error);
+      toast({ variant: "destructive", title: "Update Failed", description: "Failed to update inquiry status." });
+    }
+  };
+
   const handleViewAnalytics = () => {
     toast({ 
       title: "Analytics Dashboard", 
@@ -456,6 +536,11 @@ export default function AdminDashboard() {
               {stats.pendingWithdrawals > 0 && <Badge className="ml-2 bg-orange-100 text-orange-600 border-none">{stats.pendingWithdrawals}</Badge>}
             </Button>
             <Button variant={activeTab === 'transactions' ? 'default' : 'ghost'} onClick={() => setActiveTab('transactions')} className="rounded-2xl px-6 h-12 font-bold"><ShoppingBag className="w-4 h-4 mr-2" /> Ledger</Button>
+            <Button variant={activeTab === 'inquiries' ? 'default' : 'ghost'} onClick={() => setActiveTab('inquiries')} className="rounded-2xl px-6 h-12 font-bold flex items-center">
+              <MessageCircle className="w-4 h-4 mr-2" />
+              Inquiries
+              {inquiries.filter(i => i.status === 'pending').length > 0 && <Badge className="ml-2 bg-red-100 text-red-600 border-none">{inquiries.filter(i => i.status === 'pending').length}</Badge>}
+            </Button>
           </div>
         </div>
 
@@ -919,6 +1004,145 @@ export default function AdminDashboard() {
             </CardContent>
           </Card>
         )}
+
+        {/* User Inquiries Section */}
+        {activeTab === 'inquiries' && (
+          <div className="space-y-6">
+            {/* Inquiries Overview */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+              <Card className="border-none shadow-sm rounded-2xl">
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-lg flex items-center">
+                    <MessageCircle className="w-5 h-5 mr-2 text-blue-600" />
+                    Total Inquiries
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-3xl font-bold text-slate-900">{inquiries.length}</div>
+                  <p className="text-sm text-slate-500 mt-1">All user questions and contact forms</p>
+                </CardContent>
+              </Card>
+              
+              <Card className="border-none shadow-sm rounded-2xl">
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-lg flex items-center">
+                    <AlertCircle className="w-5 h-5 mr-2 text-orange-600" />
+                    Pending Response
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-3xl font-bold text-orange-600">{inquiries.filter(i => i.status === 'pending').length}</div>
+                  <p className="text-sm text-slate-500 mt-1">Awaiting admin response</p>
+                </CardContent>
+              </Card>
+              
+              <Card className="border-none shadow-sm rounded-2xl">
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-lg flex items-center">
+                    <CheckCircle className="w-5 h-5 mr-2 text-green-600" />
+                    Responded
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-3xl font-bold text-green-600">{inquiries.filter(i => i.status === 'responded').length}</div>
+                  <p className="text-sm text-slate-500 mt-1">Already addressed</p>
+                </CardContent>
+              </Card>
+            </div>
+
+            {/* Inquiries List */}
+            <Card className="border-none shadow-xl rounded-3xl overflow-hidden bg-white">
+              <CardHeader className="p-8 border-b bg-slate-50/50 flex flex-row items-center justify-between">
+                <div>
+                  <CardTitle className="text-2xl font-black">User Inquiries</CardTitle>
+                  <CardDescription>Manage user questions and contact form submissions</CardDescription>
+                </div>
+                <Badge className="bg-blue-100 text-blue-700 font-black px-4 py-2 rounded-xl">
+                  {inquiries.filter(i => i.status === 'pending').length} New
+                </Badge>
+              </CardHeader>
+              <CardContent className="p-0">
+                <Table>
+                  <TableHeader className="bg-slate-50">
+                    <TableRow>
+                      <TableHead className="px-8 py-5 text-xs font-black text-slate-400 uppercase">User/Type</TableHead>
+                      <TableHead className="text-xs font-black text-slate-400 uppercase">Subject</TableHead>
+                      <TableHead className="text-xs font-black text-slate-400 uppercase">Message</TableHead>
+                      <TableHead className="text-xs font-black text-slate-400 uppercase">Status</TableHead>
+                      <TableHead className="text-right px-8 text-xs font-black text-slate-400 uppercase">Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {inquiries.length === 0 ? (
+                      <TableRow><TableCell colSpan={5} className="py-20 text-center text-slate-400 font-bold">No inquiries yet.</TableCell></TableRow>
+                    ) : (
+                      inquiries.map(inquiry => (
+                        <TableRow key={inquiry.id} className="hover:bg-slate-50/20 transition-colors">
+                          <TableCell className="px-8 py-6">
+                            <div className="flex items-center space-x-3">
+                              <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+                                inquiry.type === 'question' ? 'bg-blue-50 text-blue-600' : 'bg-green-50 text-green-600'
+                              }`}>
+                                {inquiry.type === 'question' ? <MessageCircle className="w-5 h-5" /> : <Mail className="w-5 h-5" />}
+                              </div>
+                              <div className="flex flex-col">
+                                <span className="font-bold text-slate-900">{inquiry.name || inquiry.userName || 'Anonymous'}</span>
+                                <span className="text-[10px] text-slate-400 font-black tracking-widest uppercase">
+                                  {inquiry.type === 'question' ? 'FAQ Question' : 'Contact Form'}
+                                </span>
+                              </div>
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex flex-col">
+                              <span className="font-bold text-slate-900 text-sm">{inquiry.subject || 'General Question'}</span>
+                              <span className="text-xs text-slate-500">{inquiry.userEmail || inquiry.email}</span>
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <p className="text-sm text-slate-700 line-clamp-2 max-w-md">{inquiry.question || inquiry.message}</p>
+                          </TableCell>
+                          <TableCell>
+                            <Badge className={
+                              inquiry.status === 'pending' 
+                                ? 'bg-orange-100 text-orange-700 border-none font-black text-[10px] rounded-full px-3 py-1'
+                                : 'bg-green-100 text-green-700 border-none font-black text-[10px] rounded-full px-3 py-1'
+                            }>
+                              {inquiry.status === 'pending' ? 'PENDING' : 'RESPONDED'}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="px-8 text-right">
+                            <div className="flex justify-end space-x-2">
+                              <Button 
+                                size="sm" 
+                                variant="outline" 
+                                className="rounded-xl text-xs"
+                                onClick={() => handleRespondToInquiry(inquiry)}
+                              >
+                                {inquiry.status === 'pending' ? 'Respond' : 'View'}
+                              </Button>
+                              {inquiry.status === 'pending' && (
+                                <Button 
+                                  size="sm" 
+                                  variant="ghost" 
+                                  className="rounded-xl text-xs text-slate-500"
+                                  onClick={() => handleMarkAsResponded(inquiry.id, inquiry.type)}
+                                >
+                                  Mark Done
+                                </Button>
+                              )}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    )}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          </div>
+        )}
+
       </main>
 
       {/* Project Details Dialog */}
