@@ -1,7 +1,9 @@
+"use server";
+
 import nodemailer from 'nodemailer';
 
 // Create Gmail SMTP transporter
-const transporter = nodemailer.createTransporter({
+const transporter = nodemailer.createTransport({
   service: 'gmail',
   host: process.env.SMTP_HOST || 'smtp.gmail.com',
   port: parseInt(process.env.SMTP_PORT || '587'),
@@ -13,7 +15,7 @@ const transporter = nodemailer.createTransporter({
 });
 
 // Verify the transporter configuration
-transporter.verify((error, success) => {
+transporter.verify((error: Error | null, success: boolean) => {
   if (error) {
     console.error('Email service configuration error:', error);
   } else {
@@ -223,7 +225,7 @@ const emailTemplates = {
 export async function sendEmail(to: string, template: keyof typeof emailTemplates, data: any) {
   try {
     const emailData = emailTemplates[template](data);
-    
+
     const mailOptions = {
       from: `"LNPC Marketplace" <${process.env.GMAIL_USER}>`,
       to: to,
